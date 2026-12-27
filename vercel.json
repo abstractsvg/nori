@@ -1,0 +1,12 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/cherri/:path*",
+      "destination": "/api/cherri/:path*"
+    },
+    {
+      "source": "/((?!api/|assets/|manifest\\.webmanifest|sw\\.js|apple-touch-icon\\.png|icon-192\\.png|icon-512\\.png).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

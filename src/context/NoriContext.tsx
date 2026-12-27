@@ -724,6 +724,39 @@ export const NoriProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCurrentTime(seconds);
   }, []);
 
+  // Native iOS / Android Lock Screen, Control Center & AirPods controls
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: currentTrack.title,
+        artist: currentTrack.artistName,
+        album: currentTrack.albumTitle,
+        artwork: currentTrack.artwork
+          ? [{ src: currentTrack.artwork, sizes: '640x640', type: 'image/jpeg' }]
+          : [],
+      });
+      navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+      navigator.mediaSession.setActionHandler('play', () => {
+        audioEngine.play();
+        setIsPlaying(true);
+      });
+      navigator.mediaSession.setActionHandler('pause', () => {
+        audioEngine.pause();
+        setIsPlaying(false);
+      });
+      navigator.mediaSession.setActionHandler('previoustrack', prevTrack);
+      navigator.mediaSession.setActionHandler('nexttrack', nextTrack);
+      navigator.mediaSession.setActionHandler('seekto', (details) => {
+        if (typeof details.seekTime === 'number') {
+          seekTo(details.seekTime);
+        }
+      });
+    } catch {
+      // Ignore on browsers with partial Media Session support
+    }
+  }, [currentTrack, isPlaying, prevTrack, nextTrack, seekTo]);
+
   const setVolume = useCallback((v: number) => {
     const clamped = Math.max(0, Math.min(1, v));
     setVolumeState(clamped);
