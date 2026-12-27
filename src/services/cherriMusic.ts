@@ -8,15 +8,18 @@ import type {
   Track,
 } from '../types/music';
 
+const SAME_ORIGIN_PROXY = '/api/cherri';
+
 const API_BASES = Array.from(
   new Set([
+    SAME_ORIGIN_PROXY,
     ...(musicSources.tidalStreamBases ?? []),
     ...(musicSources.musicApiBases ?? []),
   ])
 ).map((u) => u.replace(/\/+$/, ''));
 
 const REQUEST_TIMEOUT_MS = 6500;
-let preferredBase: string | null = null;
+let preferredBase: string | null = SAME_ORIGIN_PROXY;
 
 interface RawTidalArtist {
   id?: number | string;
@@ -124,13 +127,18 @@ function orderedBases(): string[] {
 async function fetchMirrorJson<T>(
   path: string,
   params: Record<string, string | number | undefined> = {},
-  maxMirrors = 6
+  maxMirrors = 4
 ): Promise<T> {
   const candidates = orderedBases().slice(0, maxMirrors);
   const errors: string[] = [];
 
   for (const base of candidates) {
-    const url = new URL(path, `${base}/`);
+    const isRelative = base.startsWith('/');
+    const origin =
+      isRelative && typeof window !== 'undefined' ? window.location.origin : '';
+    const fullPrefix = isRelative ? `${origin}${base}` : base;
+    const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+    const url = new URL(`${fullPrefix}${normalizedPath}`);
     for (const [k, v] of Object.entries(params)) {
       if (v !== undefined && v !== '') {
         url.searchParams.set(k, String(v));
@@ -507,10 +515,10 @@ export async function fetchCherriArtist(
     if (!ar?.name) return null;
 
     const rawTracks = (raw?.data?.tracks ?? raw?.tracks ?? []).filter((t) => Boolean(t?.id && t?.title));
-    const tracks = rawTracks.slice(0, 12).map((t) => mapRawTidalTrack(t, 'Top Song'));
+    let tracks = rawTracks.slice(0, 12).map((t) => mapRawTidalTrack(t, 'Top Song'));
 
     const rawAlbums = (raw?.data?.albums ?? raw?.albums ?? []).filter((a) => Boolean(a?.id && a?.title));
-    const albums: Album[] = rawAlbums.slice(0, 10).map((al) => ({
+    let albums: Album[] = rawAlbums.slice(0, 10).map((al) => ({
       id: `tidal-album-${al.id}`,
       tidalId: al.id,
       title: al.title || 'Album',
@@ -524,6 +532,14 @@ export async function fetchCherriArtist(
       lossless: true,
       trackIds: [],
     }));
+
+    if (tracks.length === 0 || albums.length === 0) {
+      const enriched = await searchCherriMusic(ar.name, 12).catch(() => null);
+      if (enriched) {
+        if (tracks.length === 0) tracks = enriched.tracks;
+        if (albums.length === 0) albums = enriched.albums;
+      }
+    }
 
     const hero = tidalArtistPictureUrl(ar.picture, 750);
     const artist: Artist = {
@@ -623,45 +639,62 @@ export async function fetchSyncedLyricsForTrack(track: Track): Promise<LyricLine
   const cached = lyricsCache.get(track.id);
   if (cached) return cached;
 
+  const cleanTitle = track.title.replace(/\s*\([^)]*\)\s*/g, '').trim();
+  const primaryArtist = track.artistName.split(',')[0].trim();
+
   try {
-    const params = new URLSearchParams({
-      track_name: track.title.replace(/\s*\([^)]*\)\s*/g, '').trim(),
-      artist_name: track.artistName.split(',')[0].trim(),
-      album_name: track.albumTitle,
-      duration: String(Math.round(track.duration)),
+    const searchParams = new URLSearchParams({
+      track_name: cleanTitle,
+      artist_name: primaryArtist,
     });
-    const res = await fetch(`https://lrclib.net/api/get?${params.toString()}`, {
+    const res = await fetch(`https://lrclib.net/api/search?${searchParams.toString()}`, {
       signal: AbortSignal.timeout(5000),
     });
-    if (!res.ok) throw new Error(`LRCLIB ${res.status}`);
-    const data = (await res.json()) as { syncedLyrics?: string | null; plainLyrics?: string | null };
-    if (data.syncedLyrics) {
-      const parsed = parseLrcToTimedLyrics(data.syncedLyrics, track.duration);
-      lyricsCache.set(track.id, parsed);
-      return parsed;
-    }
-    if (data.plainLyrics) {
-      const lines = data.plainLyrics
-        .split('\n')
-        .map((l) => l.trim())
-        .filter(Boolean);
-      const step = Math.max(2.5, track.duration / Math.max(1, lines.length));
-      const parsed: LyricLine[] = lines.map((text, idx) => {
-        const start = idx * step;
-        const end = start + step;
-        return {
-          id: `plain-${idx}`,
-          start,
-          end,
-          words: text.split(/\s+/).map((w, wi, arr) => ({
-            text: w,
-            start: start + (wi / arr.length) * step,
-            end: start + ((wi + 1) / arr.length) * step,
-          })),
-        };
-      });
-      lyricsCache.set(track.id, parsed);
-      return parsed;
+    if (res.ok) {
+      const candidates = (await res.json()) as Array<{
+        syncedLyrics?: string | null;
+        plainLyrics?: string | null;
+        duration?: number;
+      }>;
+      if (Array.isArray(candidates) && candidates.length > 0) {
+        const withSynced = candidates
+          .filter((c) => Boolean(c.syncedLyrics))
+          .sort(
+            (a, b) =>
+              Math.abs((a.duration ?? track.duration) - track.duration) -
+              Math.abs((b.duration ?? track.duration) - track.duration)
+          );
+        const bestSynced = withSynced[0];
+        if (bestSynced?.syncedLyrics) {
+          const parsed = parseLrcToTimedLyrics(bestSynced.syncedLyrics, track.duration);
+          lyricsCache.set(track.id, parsed);
+          return parsed;
+        }
+        const bestPlain = candidates.find((c) => Boolean(c.plainLyrics));
+        if (bestPlain?.plainLyrics) {
+          const lines = bestPlain.plainLyrics
+            .split('\n')
+            .map((l) => l.trim())
+            .filter(Boolean);
+          const step = Math.max(2.5, track.duration / Math.max(1, lines.length));
+          const parsed: LyricLine[] = lines.map((text, idx) => {
+            const start = idx * step;
+            const end = start + step;
+            return {
+              id: `plain-${idx}`,
+              start,
+              end,
+              words: text.split(/\s+/).map((w, wi, arr) => ({
+                text: w,
+                start: start + (wi / arr.length) * step,
+                end: start + ((wi + 1) / arr.length) * step,
+              })),
+            };
+          });
+          lyricsCache.set(track.id, parsed);
+          return parsed;
+        }
+      }
     }
   } catch {
     // Graceful fallback if no lyrics exist for an instrumental/track
