@@ -1,0 +1,31 @@
+{
+  "tidalStreamBases": [
+    "https://tidal.xf8n.lol"
+  ],
+  "musicApiBases": [
+    "https://tidal.xf8n.lol",
+    "https://hifi.geeked.wtf",
+    "https://eu-central.monochrome.tf",
+    "https://us-west.monochrome.tf",
+    "https://api.monochrome.tf",
+    "https://maus.qqdl.site",
+    "https://vogel.qqdl.site",
+    "https://katze.qqdl.site",
+    "https://hund.qqdl.site",
+    "https://monochrome-api.samidy.com",
+    "https://tidal.kinoplus.online",
+    "https://wolf.qqdl.site"
+  ],
+  "browsePlaylists": {
+    "hits": "edf3b7d2-cb42-41d7-93c0-afa2a395521b",
+    "pop": "36ea71a8-445e-41a4-82ab-6628c581535d",
+    "hiphop": "406948b1-a8d4-493d-9672-90df47580540",
+    "indie": "13f9d6c8-58e6-4869-8d9b-000d0ff95f0b",
+    "rock": "94fe2b9b-096d-4b39-8129-d5b8e774e9b3",
+    "rnb": "3dd419f2-ab69-4c94-b418-9e8f7595c684",
+    "latin": "e4d5a592-5957-421c-8106-a28616a5feff",
+    "electronic": "4261748a-4287-4758-aaab-6d5be3e99e52",
+    "kpop": "ef02ddf5-f1c3-46cb-8110-8cdc797fce82",
+    "chill": "f2e0f969-2e48-49bc-b03f-9354ad50fe14"
+  }
+}
